@@ -222,15 +222,29 @@ class Transfers(unittest.TestCase):
         def run(*args):
             return subprocess.run(["/bin/bash", script, *args], env=dict(os.environ, HOME=str(tmp)),
                                   capture_output=True, text=True, timeout=12)
+        waiting = "Sending text to Test Phone. Accept it there if asked…\n"
         for args in ([], ["phone"]):
             done = run(*args)
-            self.assertEqual((done.returncode, done.stdout), (0, "Sent text to Test Phone\n"), done.stderr)
+            self.assertEqual((done.returncode, done.stdout), (0, waiting + "Sent text to Test Phone\n"), done.stderr)
             self.assertEqual(server.received, {"message.txt": text.encode()})
-        for args, mode, error in ((["tablet"], "ok", "Available: Test Phone"), ([], 403, "Declined")):
+        for args, mode, error, shown in ((["tablet"], "ok", "Available: Test Phone", ""),
+                                         ([], 403, "Declined", waiting)):
             server.mode = mode
             done = run(*args)
-            self.assertEqual((done.returncode, done.stdout), (1, ""))
+            self.assertEqual((done.returncode, done.stdout), (1, shown))
             self.assertIn(error, done.stderr)
+        # Running it twice must explain the wait instead of blaming the device.
+        server.requests, server.mode = 0, "ignored"
+        first = subprocess.Popen(["/bin/bash", script], env=dict(os.environ, HOME=str(tmp)),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(first.stdout.readline(), waiting)
+        done = run()
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("previous send is still waiting", done.stderr)
+        self.assertIn("No response", first.communicate(timeout=12)[1])
+        self.assertEqual(server.requests, 1)
+        server.mode = "ok"
+        self.assertEqual(run().returncode, 0)
 
     def test_unanswered_request_frees_the_device(self):
         clip = copy("text", text)

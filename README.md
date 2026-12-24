@@ -42,7 +42,7 @@ npm ci
 2. Choose Import Raycast Scripts and pick the `scripts` folder.
 3. Search for "Send Clipboard with LocalSend", type part of the device name and press `↵`.
 
-With only one device on the network you can leave the name empty. If the name matches none or several, nothing is sent and the message lists the devices. Turn on "Show confirmation" in the command to see "Sent … to …". Keep the cloned folder, because the command runs from it.
+With only one device on the network you can leave the name empty. If the name matches none or several, nothing is sent and the message lists the devices. A small window shows when it is waiting for the device and when it has finished. Keep the cloned folder, because the command runs from it.
 
 ## Limits
 

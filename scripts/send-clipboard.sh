@@ -2,7 +2,7 @@
 
 # @raycast.schemaVersion 1
 # @raycast.title Send Clipboard with LocalSend
-# @raycast.mode silent
+# @raycast.mode compact
 # @raycast.packageName LocalSend
 # @raycast.description Send the clipboard to a LocalSend device by name
 # @raycast.argument1 { "type": "text", "placeholder": "Device", "optional": true }

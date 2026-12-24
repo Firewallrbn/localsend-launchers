@@ -782,9 +782,19 @@ async fn send_clipboard(
     peer: &str,
     alias: &str,
     revision: i64,
+    announce: Option<&str>,
 ) -> Result<(String, String), String> {
     let (items, kind, detail) = clipboard_items(revision).await?;
     let (client, fp) = tls::client(&config_dir()?, Some(peer.to_ascii_uppercase()))?;
+    // A send can wait minutes for approval, so a repeated one must say why it cannot start.
+    let lock = fs::File::create(config_dir()?.join(format!("send-{ip}.lock")))
+        .map_err(|e| e.to_string())?;
+    if let Err(fs::TryLockError::WouldBlock) = lock.try_lock() {
+        return Err("Your previous send is still waiting. Accept it on the device.".into());
+    }
+    if let Some(device) = announce {
+        println!("Sending {detail} to {device}. Accept it there if asked…");
+    }
     log_debug(&format!("send {kind} count={}", items.len()));
     execute_localsend_transfer(&client, ip, port, alias, fp, items).await?;
     Ok((kind, detail))
@@ -840,7 +850,7 @@ async fn run(args: &[String]) -> Result<serde_json::Value, String> {
             if !options.is_empty() {
                 return Err("Unknown option".into());
             }
-            let (kind, detail) = send_clipboard(ip, port, peer, alias, revision).await?;
+            let (kind, detail) = send_clipboard(ip, port, peer, alias, revision, None).await?;
             Ok(json!({"ok":true, "kind":kind, "detail":detail}))
         }
         // One step for script commands: find the device by name, send, print a readable line.
@@ -853,8 +863,15 @@ async fn run(args: &[String]) -> Result<serde_json::Value, String> {
             let found = cmd_discover(port, Vec::new()).await?;
             let device = pick_device(&found.devices, name)?;
             let ip = device.ip.parse().map_err(|_| "Invalid device IP")?;
-            let (_, detail) =
-                send_clipboard(ip, port, &device.fingerprint, &found.self_alias, revision).await?;
+            let (_, detail) = send_clipboard(
+                ip,
+                port,
+                &device.fingerprint,
+                &found.self_alias,
+                revision,
+                Some(&device.alias),
+            )
+            .await?;
             Ok(json!(format!("Sent {detail} to {}", device.alias)))
         }
         _ => Err("Invalid command".into()),
