@@ -3,46 +3,59 @@
 Send whatever is on your Mac clipboard to a [LocalSend](https://localsend.org) device, from Raycast or Tinycast.
 
 - Text, images, files and whole folders (subfolders included).
-- Finds devices on your local network and remembers them for the next launch.
-- Sends to one device, or to all of them with `⌘⇧↵`.
+- Finds devices on your local network.
+- Sends to one device or, in Raycast, to all of them with `⌘⇧↵`.
 - Transfers are encrypted, and the device certificate must match the one found during discovery.
 - The clipboard is only sent if it has not changed since the list was shown.
 
 This is an unofficial project, not affiliated with LocalSend, Raycast or Tinycast.
 
-## Compatibility
-
-| App | How it works |
+| App | Available as |
 | --- | --- |
-| Raycast for macOS | Extension, with the device list |
-| Tinycast 0.22.0 | Extension, with the device list |
-| Tinycast 0.23.0 and later | Script command: you type the device name |
-
-Tinycast 0.23.0 removed Raycast-format extensions, and its own native extensions are not open to other developers yet. Until they are, the script command does the same job without the list.
+| Raycast for macOS | Extension, with a device list |
+| Tinycast | Script command, where you type the device name |
 
 The receiving device needs LocalSend open, with encryption enabled.
 
-## Install
+## Before you install
 
-You need macOS, Node.js and [Rust](https://rustup.rs). The native helper is built on your Mac, so there are no prebuilt binaries to trust.
+You need macOS and [Rust](https://rustup.rs), plus Node.js. The native helper is built on your Mac, so there are no prebuilt binaries to trust.
 
 ```sh
 git clone https://github.com/Firewallrbn/localsend-clipboard.git
 cd localsend-clipboard
-npm ci
 ```
 
-**Raycast:** run `npm run dev`. Once "Send Clipboard" appears in Raycast, stop it with `⌃C`; the extension stays installed.
+## Raycast
 
-**Tinycast 0.22.0:** run `npm run build`, then open Settings → Extensions → Install → Add from folder and choose the `dist` folder.
+![Send Clipboard in Raycast, listing a Windows laptop, an iPhone and a Samsung phone](docs/raycast.png)
 
-**Tinycast 0.23.0 and later:** run `npm run helper`, then:
+```sh
+npm ci
+npm run dev
+```
+
+Once "Send Clipboard" appears in Raycast, stop the command with `⌃C`. The extension stays installed.
+
+Open "Send Clipboard", pick a device and press `↵`. The line above the list shows what is about to be sent.
+
+## Tinycast
+
+**There is no Tinycast extension for now.** Tinycast 0.23.0 removed support for Raycast extensions, and its own native extensions are not open to other developers yet. Until then, a script command does the same job without the device list.
+
+```sh
+npm run helper
+```
 
 1. In Settings → Commands, turn on custom commands.
 2. Choose Import Raycast Scripts and pick the `scripts` folder.
 3. Search for "Send Clipboard with LocalSend", type part of the device name and press `↵`.
 
-With only one device on the network you can leave the name empty. If the name matches none or several, nothing is sent and the message lists the devices. A small window shows when it is waiting for the device and when it has finished. Keep the cloned folder, because the command runs from it.
+A small window shows when it is waiting for the device and when it has finished. With only one device on the network you can leave the name empty. If the name matches none or several, nothing is sent and the message lists the devices.
+
+Keep the cloned folder, because the command runs from it.
+
+Still on Tinycast 0.22.0? That version can load the Raycast extension: run `npm ci && npm run build`, then use Settings → Extensions → Install → Add from folder and choose `dist`.
 
 ## Limits
 
