@@ -262,7 +262,7 @@ async fn probe_device(client: &Client, ip: Ipv4Addr, port: u16) -> Option<Device
     let url = format!("https://{ip}:{port}/api/localsend/v2/info");
     let resp = client
         .get(url)
-        .timeout(Duration::from_millis(1500))
+        .timeout(Duration::from_millis(3000))
         .send()
         .await
         .ok()?;
@@ -297,14 +297,11 @@ async fn cmd_discover(port: u16, known: Vec<String>) -> Result<DiscoverOutput, S
     let (local_ips, subnets) = get_local_ipv4_and_subnets();
 
     let mut candidates: HashSet<Ipv4Addr> = HashSet::new();
-    for k in known {
-        if let Ok(ip) = k.parse::<Ipv4Addr>() {
-            candidates.insert(ip);
-        }
-    }
-    for ip in get_arp_ips() {
-        candidates.insert(ip);
-    }
+    // Devices seen before may be dozing, so they get longer to answer than a blind sweep.
+    let mut seen = get_arp_ips();
+    seen.extend(known.iter().filter_map(|k| k.parse::<Ipv4Addr>().ok()));
+    let seen: HashSet<Ipv4Addr> = seen.into_iter().collect();
+    candidates.extend(&seen);
     for (net, mask) in subnets {
         let host_count = (!mask).saturating_sub(1);
         for offset in 1..=host_count {
@@ -317,13 +314,13 @@ async fn cmd_discover(port: u16, known: Vec<String>) -> Result<DiscoverOutput, S
         candidates.retain(|ip| ip.is_private() && !local_ips.contains(ip));
     }
 
-    let tcp_timeout = Duration::from_millis(650);
     // GUI apps on macOS can inherit a 256-descriptor limit.
     let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(160));
     let candidate_count = candidates.len();
     let mut tcp_tasks = JoinSet::new();
     for ip in candidates {
         let slots = slots.clone();
+        let tcp_timeout = Duration::from_millis(if seen.contains(&ip) { 2500 } else { 650 });
         tcp_tasks.spawn(async move {
             let _permit = slots.acquire().await.ok()?;
             let addr = SocketAddrV4::new(ip, port);
