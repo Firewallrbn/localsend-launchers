@@ -14,9 +14,12 @@ release="https://github.com/Firewallrbn/localsend-raycast-tinycast/releases/down
 work="$(mktemp -d)"
 trap 'rm -rf "$work" "$helper.new"' EXIT
 
-echo "Downloading helper $version…"
+echo "Downloading helper $version..."
 for file in localsend-helper localsend-helper.sha256; do
-  curl -fsSL --proto '=https' --retry 2 -o "$work/$file" "$release/$file"
+  curl -fsSL --proto '=https' --retry 2 -o "$work/$file" "$release/$file" || {
+    echo "Could not download the helper. Nothing was installed." >&2
+    exit 1
+  }
 done
 (cd "$work" && shasum -a 256 -c localsend-helper.sha256 >/dev/null) || {
   echo "The download is damaged. Nothing was installed." >&2

@@ -246,6 +246,39 @@ class Transfers(unittest.TestCase):
         server.mode = "ok"
         self.assertEqual(run().returncode, 0)
 
+    def test_get_helper(self):
+        project = tmp/"project"
+        (project/"assets").mkdir(parents=True)
+        for name in ("get-helper.sh", "package.json"):
+            shutil.copy2(root/name, project)
+        # A stand-in for curl that "downloads" from a local folder.
+        release, bin_dir = tmp/"release", tmp/"bin"
+        release.mkdir()
+        bin_dir.mkdir()
+        curl = bin_dir/"curl"
+        curl.write_text('#!/bin/bash\nwhile [[ $1 != -o ]]; do shift; done\n'
+                        f'cp "{release}/$(basename "$2")" "$2" 2>/dev/null || exit 22\n')
+        curl.chmod(0o755)
+        installed = project/"assets/localsend-helper"
+
+        def run():
+            env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin")
+            return subprocess.run(["/bin/bash", project/"get-helper.sh"], env=env, capture_output=True, text=True)
+        missing = run()
+        self.assertEqual(missing.returncode, 1, missing)
+        self.assertIn("Could not download", missing.stderr)
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        (release/"localsend-helper.sha256").write_text(f"{digest}  localsend-helper\n")
+        (release/"localsend-helper").write_bytes(b"altered")
+        altered = run()
+        self.assertEqual(altered.returncode, 1, altered)
+        self.assertIn("damaged", altered.stderr)
+        self.assertEqual(list((project/"assets").iterdir()), [])
+        shutil.copy2(binary, release/"localsend-helper")
+        self.assertEqual(run().returncode, 0)
+        self.assertEqual(installed.read_bytes(), binary.read_bytes())
+        self.assertIn("already installed", run().stdout)
+
     def test_versions_match(self):
         # get-helper.sh picks the release by package.json and trusts the helper's own answer.
         version = json.loads((root/"package.json").read_text())["version"]
