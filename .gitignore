@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+assets/localsend-helper
+rust-helper/target/
+dist/
+raycast-env.d.ts

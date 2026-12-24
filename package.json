@@ -1,0 +1,58 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "localsend-clipboard",
+  "title": "LocalSend Clipboard",
+  "description": "Send your macOS clipboard (text, images, or files) to LocalSend devices on your local network",
+  "icon": "icon.png",
+  "author": "Firewallrbn",
+  "categories": [
+    "Productivity",
+    "Communication"
+  ],
+  "platforms": [
+    "macOS"
+  ],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "send-clipboard",
+      "title": "Send Clipboard",
+      "subtitle": "LocalSend Clipboard",
+      "description": "List connected LocalSend devices and send your current clipboard to the selected device",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "port",
+      "type": "textfield",
+      "required": false,
+      "default": "53317",
+      "title": "LocalSend Port",
+      "description": "Port used by LocalSend devices on your local network (default: 53317)"
+    },
+    {
+      "name": "closeAfterSend",
+      "type": "checkbox",
+      "required": false,
+      "default": true,
+      "title": "Close Window After Send",
+      "label": "Close launcher after successful delivery",
+      "description": "Automatically hide the launcher once the transfer completes"
+    }
+  ],
+  "version": "0.3.0",
+  "private": true,
+  "dependencies": {
+    "@raycast/api": "2.18.1"
+  },
+  "scripts": {
+    "helper": "cargo build --locked --release --manifest-path rust-helper/Cargo.toml && install -m 755 rust-helper/target/release/localsend-helper assets/localsend-helper",
+    "build": "npm run helper && ray build -e dist -o dist",
+    "dev": "npm run helper && ray develop",
+    "test": "npm run test:helper & helper=$!; npm run test:transfers & transfers=$!; npm run build && npm run test:ui; ui=$?; wait $helper && wait $transfers && exit $ui",
+    "test:ui": "node --test tests/*.test.cjs",
+    "test:transfers": "python3 tests/transfers.py",
+    "test:helper": "cargo test --locked --manifest-path rust-helper/Cargo.toml"
+  }
+}
