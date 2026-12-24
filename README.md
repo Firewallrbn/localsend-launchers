@@ -1,6 +1,6 @@
-# LocalSend Clipboard
+# LocalSend for Raycast and Tinycast
 
-Send whatever is on your Mac clipboard to a [LocalSend](https://localsend.org) device, from Raycast or Tinycast.
+Send your Mac clipboard to any phone or computer running [LocalSend](https://localsend.org), without leaving your launcher. Copy something, pick the device, press `↵`. It works with iPhone, Android, Windows, Linux and other Macs, over your own network.
 
 - Text, images, files and whole folders (subfolders included).
 - Finds devices on your local network.
@@ -22,8 +22,8 @@ The receiving device needs LocalSend open, with encryption enabled.
 You need macOS and [Rust](https://rustup.rs), plus Node.js. The native helper is built on your Mac, so there are no prebuilt binaries to trust.
 
 ```sh
-git clone https://github.com/Firewallrbn/localsend-clipboard.git
-cd localsend-clipboard
+git clone https://github.com/Firewallrbn/localsend-raycast-tinycast.git
+cd localsend-raycast-tinycast
 ```
 
 ## Raycast
@@ -40,6 +40,8 @@ Once "Send Clipboard" appears in Raycast, stop the command with `⌃C`. The exte
 Open "Send Clipboard", pick a device and press `↵`. The line above the list shows what is about to be sent.
 
 ## Tinycast
+
+![Send Clipboard with LocalSend in Tinycast, with the device name typed next to the command](docs/tinycast.png)
 
 **There is no Tinycast extension for now.** Tinycast 0.23.0 removed support for Raycast extensions, and its own native extensions are not open to other developers yet. Until then, a script command does the same job without the device list.
 
