@@ -816,6 +816,7 @@ async fn run(args: &[String]) -> Result<serde_json::Value, String> {
         .filter(|p| *p != 0)
         .ok_or("Invalid LocalSend port")?;
     match sub.as_str() {
+        "version" if options.is_empty() => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "clipboard" if options.is_empty() => Ok(json!(inspect_clipboard()?)),
         "discover" => {
             let known = options

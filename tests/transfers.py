@@ -246,6 +246,11 @@ class Transfers(unittest.TestCase):
         server.mode = "ok"
         self.assertEqual(run().returncode, 0)
 
+    def test_versions_match(self):
+        # get-helper.sh picks the release by package.json and trusts the helper's own answer.
+        version = json.loads((root/"package.json").read_text())["version"]
+        self.assertEqual(subprocess.check_output([binary, "version"], text=True).strip(), version)
+
     def test_unanswered_request_frees_the_device(self):
         clip = copy("text", text)
         self.assertIn("Accept the transfer", self.send(clip, "ignored", False)["error"])

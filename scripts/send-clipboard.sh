@@ -9,7 +9,7 @@
 
 helper="$(cd "$(dirname "$0")/.." && pwd)/assets/localsend-helper"
 if [[ ! -x "$helper" ]]; then
-  echo "Build the helper first: npm run helper" >&2
+  echo "Helper missing. Run ./get-helper.sh in the project folder." >&2
   exit 1
 fi
 exec "$helper" quick --to "${1:-}"

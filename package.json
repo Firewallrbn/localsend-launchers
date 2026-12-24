@@ -47,10 +47,11 @@
     "@raycast/api": "2.18.1"
   },
   "scripts": {
-    "helper": "cargo build --locked --release --manifest-path rust-helper/Cargo.toml && install -m 755 rust-helper/target/release/localsend-helper assets/localsend-helper",
-    "build": "npm run helper && ray build -e dist -o dist",
-    "dev": "npm run helper && ray develop",
-    "test": "npm run test:helper & helper=$!; npm run test:transfers & transfers=$!; npm run build && npm run test:ui; ui=$?; wait $helper && wait $transfers && exit $ui",
+    "get-helper": "./get-helper.sh",
+    "build-helper": "cargo build --locked --release --manifest-path rust-helper/Cargo.toml && install -m 755 rust-helper/target/release/localsend-helper assets/localsend-helper",
+    "build": "npm run get-helper && ray build -e dist -o dist",
+    "dev": "npm run get-helper && ray develop",
+    "test": "npm run test:helper & helper=$!; npm run test:transfers & transfers=$!; npm run build-helper && npm run build && npm run test:ui; ui=$?; wait $helper && wait $transfers && exit $ui",
     "test:ui": "node --test tests/*.test.cjs",
     "test:transfers": "python3 tests/transfers.py",
     "test:helper": "cargo test --locked --manifest-path rust-helper/Cargo.toml"

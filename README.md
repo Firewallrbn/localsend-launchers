@@ -17,18 +17,20 @@ This is an unofficial project, not affiliated with LocalSend, Raycast or Tinycas
 
 The receiving device needs LocalSend open, with encryption enabled.
 
-## Before you install
-
-You need macOS and [Rust](https://rustup.rs), plus Node.js. The native helper is built on your Mac, so there are no prebuilt binaries to trust.
+## Get the code
 
 ```sh
 git clone https://github.com/Firewallrbn/localsend-raycast-tinycast.git
 cd localsend-raycast-tinycast
 ```
 
+The setup below downloads a small helper app (Apple Silicon and Intel) from this repository's [releases](https://github.com/Firewallrbn/localsend-raycast-tinycast/releases) and checks that the file arrived intact. You can also [build it yourself](#build-the-helper-yourself).
+
 ## Raycast
 
 ![Send Clipboard in Raycast, listing a Windows laptop, an iPhone and a Samsung phone](docs/raycast.png)
+
+You need [Node.js](https://nodejs.org).
 
 ```sh
 npm ci
@@ -46,7 +48,7 @@ Open "Send Clipboard", pick a device and press `↵`. The line above the list sh
 **There is no Tinycast extension for now.** Tinycast 0.23.0 removed support for Raycast extensions, and its own native extensions are not open to other developers yet. Until then, a script command does the same job without the device list.
 
 ```sh
-npm run helper
+./get-helper.sh
 ```
 
 1. In Settings → Commands, turn on custom commands.
@@ -55,7 +57,7 @@ npm run helper
 
 A small window shows when it is waiting for the device and when it has finished. With only one device on the network you can leave the name empty. If the name matches none or several, nothing is sent and the message lists the devices.
 
-Keep the cloned folder, because the command runs from it.
+Keep the cloned folder, because the command runs from it. To update, run `git pull && ./get-helper.sh`.
 
 Still on Tinycast 0.22.0? That version can load the Raycast extension: run `npm ci && npm run build`, then use Settings → Extensions → Install → Add from folder and choose `dist`.
 
@@ -68,9 +70,19 @@ Still on Tinycast 0.22.0? That version can load the Raycast extension: run `npm 
 - Discovery scans your local /24 network on the LocalSend port (53317 by default). It does not use multicast.
 - For text, the phone may keep the transfer open until you close the message. The list shows "Awaiting confirmation" until then.
 
+## Build the helper yourself
+
+GitHub Actions builds every release from the public source, after running the tests on both kinds of Mac. The helper is not notarized by Apple. To confirm a download came from this repository, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify assets/localsend-helper --repo Firewallrbn/localsend-raycast-tinycast
+```
+
+To skip the download, install [Rust](https://rustup.rs) and Node.js, then run `npm run build-helper` before the setup steps. They keep a helper that is already there.
+
 ## Development
 
-`npm test` builds the extension and runs all tests. Transfers are tested against a receiver on `127.0.0.1` and a separate pasteboard, so your clipboard is never touched.
+`npm test` needs Rust and Node.js. It builds the extension and runs all tests. Transfers are tested against a receiver on `127.0.0.1` and a separate pasteboard, so your clipboard is never touched.
 
 The log at `~/.config/localsend-tinycast/debug.log` records status codes and counts, never clipboard content or file names.
 

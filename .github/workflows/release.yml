@@ -1,0 +1,69 @@
+name: Test and release
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci
+      - run: npm test
+      - run: test "$(lipo -archs assets/localsend-helper)" = "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: helper-${{ matrix.arch }}
+          path: assets/localsend-helper
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: parts
+      - name: Combine both architectures
+        run: |
+          test "v$(plutil -extract version raw package.json)" = "$GITHUB_REF_NAME"
+          lipo -create parts/helper-arm64/localsend-helper parts/helper-x86_64/localsend-helper -output localsend-helper
+          chmod 755 localsend-helper
+          codesign --force --sign - localsend-helper
+          codesign --verify --strict localsend-helper
+          test "v$(./localsend-helper version)" = "$GITHUB_REF_NAME"
+          shasum -a 256 localsend-helper > localsend-helper.sha256
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: localsend-helper
+      - run: gh release create "$GITHUB_REF_NAME" localsend-helper localsend-helper.sha256 --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
