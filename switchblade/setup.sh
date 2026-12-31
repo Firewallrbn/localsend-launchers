@@ -35,7 +35,7 @@ plugin="$PWD/switchblade"
 if [[ ! -f "$plugin/plugin.wasm" ]]; then
   plugin="$(mktemp -d)"
   trap 'rm -rf "$plugin"' EXIT
-  release="https://github.com/Firewallrbn/localsend-raycast-tinycast/releases/download/v$version"
+  release="https://github.com/Firewallrbn/localsend-launchers/releases/download/v$version"
   echo "Downloading plugin $version..."
   for file in switchblade.toml plugin.wasm plugin.sha256; do
     curl -fsSL --proto '=https' --retry 2 -o "$plugin/$file" "$release/$file" || {

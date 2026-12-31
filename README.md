@@ -21,11 +21,11 @@ The receiving device needs LocalSend open, with encryption enabled.
 ## Get the code
 
 ```sh
-git clone https://github.com/Firewallrbn/localsend-raycast-tinycast.git
-cd localsend-raycast-tinycast
+git clone https://github.com/Firewallrbn/localsend-launchers.git
+cd localsend-launchers
 ```
 
-The setup below downloads a small helper app (Apple Silicon and Intel) from this repository's [releases](https://github.com/Firewallrbn/localsend-raycast-tinycast/releases) and checks that the file arrived intact. You can also [build it yourself](#build-the-helper-yourself).
+The setup below downloads a small helper app (Apple Silicon and Intel) from this repository's [releases](https://github.com/Firewallrbn/localsend-launchers/releases) and checks that the file arrived intact. You can also [build it yourself](#build-the-helper-yourself).
 
 ## Raycast
 
@@ -90,7 +90,7 @@ You can delete the cloned folder afterwards. To update, run `git pull && ./switc
 GitHub Actions builds every release from the public source, after running the tests on both kinds of Mac. The helper is not notarized by Apple. To confirm a download came from this repository, use the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify assets/localsend-helper --repo Firewallrbn/localsend-raycast-tinycast
+gh attestation verify assets/localsend-helper --repo Firewallrbn/localsend-launchers
 ```
 
 `plugin.wasm`, the Switchblade plugin, is built and attested the same way.
