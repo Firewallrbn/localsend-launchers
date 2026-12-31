@@ -36,9 +36,27 @@ jobs:
           path: assets/localsend-helper
           if-no-files-found: error
 
+  plugin:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: brew install llvm lld
+      - run: ./switchblade/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: switchblade-plugin
+          path: |
+            switchblade/switchblade.toml
+            switchblade/plugin.wasm
+            switchblade/plugin.sha256
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, plugin]
     runs-on: macos-26
     timeout-minutes: 10
     permissions:
@@ -61,9 +79,13 @@ jobs:
           codesign --verify --strict localsend-helper
           test "v$(./localsend-helper version)" = "$GITHUB_REF_NAME"
           shasum -a 256 localsend-helper > localsend-helper.sha256
+          mv parts/switchblade-plugin/* .
+          shasum -a 256 -c plugin.sha256
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: localsend-helper
-      - run: gh release create "$GITHUB_REF_NAME" localsend-helper localsend-helper.sha256 --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          subject-path: |
+            localsend-helper
+            plugin.wasm
+      - run: gh release create "$GITHUB_REF_NAME" localsend-helper localsend-helper.sha256 switchblade.toml plugin.wasm plugin.sha256 --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}

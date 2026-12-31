@@ -4,3 +4,6 @@ assets/localsend-helper
 rust-helper/target/
 dist/
 raycast-env.d.ts
+switchblade/plugin.wasm
+switchblade/plugin.sha256
+__pycache__/

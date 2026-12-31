@@ -1,19 +1,20 @@
-# LocalSend for Raycast and Tinycast
+# LocalSend for Raycast, Tinycast and Switchblade
 
 Send your Mac clipboard to any phone or computer running [LocalSend](https://localsend.org), without leaving your launcher. Copy something, pick the device, press `↵`. It works with iPhone, Android, Windows, Linux and other Macs, over your own network.
 
 - Text, images, files and whole folders (subfolders included).
 - Finds devices on your local network.
-- Sends to one device or, in Raycast, to all of them with `⌘⇧↵`.
+- Sends to one device or, in Raycast and Switchblade, to all of them with `⌘⇧↵`.
 - Transfers are encrypted, and the device certificate must match the one found during discovery.
 - The clipboard is only sent if it has not changed since the list was shown.
 
-This is an unofficial project, not affiliated with LocalSend, Raycast or Tinycast.
+This is an unofficial project, not affiliated with LocalSend, Raycast, Tinycast or Switchblade.
 
 | App | Available as |
 | --- | --- |
 | Raycast for macOS | Extension, with a device list |
 | Tinycast | Script command, where you type the device name |
+| Switchblade for macOS | Plugin written in Blood, with a device list |
 
 The receiving device needs LocalSend open, with encryption enabled.
 
@@ -61,6 +62,20 @@ Keep the cloned folder, because the command runs from it. To update, run `git pu
 
 Still on Tinycast 0.22.0? That version can load the Raycast extension: run `npm ci && npm run build`, then use Settings → Extensions → Install → Add from folder and choose `dist`.
 
+## Switchblade
+
+![Send Clipboard in Switchblade, with a device in the list](docs/switchblade.png)
+
+```sh
+./switchblade/setup.sh
+```
+
+Allow access to your local network when macOS asks. Then search for "Send Clipboard", pick a device and press `↵`. Use `⌘⇧↵` to send to all of them and `⌘R` to refresh.
+
+Switchblade plugins run in a sandbox that cannot read copied files or images, scan the network or accept LocalSend's certificates. The plugin asks the helper to do it, through a port that only your Mac can reach (`127.0.0.1:53427`). macOS starts the helper when the plugin needs it, so nothing stays running. Web pages cannot use that port, but other programs on your Mac can.
+
+You can delete the cloned folder afterwards. To update, run `git pull && ./switchblade/setup.sh`. To remove it, run `./switchblade/setup.sh --uninstall`.
+
 ## Limits
 
 - Someone has to accept the transfer on the device within two minutes, unless LocalSend's Quick Save is on.
@@ -78,7 +93,11 @@ GitHub Actions builds every release from the public source, after running the te
 gh attestation verify assets/localsend-helper --repo Firewallrbn/localsend-raycast-tinycast
 ```
 
+`plugin.wasm`, the Switchblade plugin, is built and attested the same way.
+
 To skip the download, install [Rust](https://rustup.rs) and Node.js, then run `npm run build-helper` before the setup steps. They keep a helper that is already there.
+
+To build the Switchblade plugin, run `brew install llvm lld` and `npm run build-plugin`. The setup script uses that build instead of downloading one.
 
 ## Development
 

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 root = Path(__file__).resolve().parents[1]
 icon = root / "assets/icon.png"
@@ -141,6 +142,70 @@ class Transfers(unittest.TestCase):
                     self.assertEqual(meta["size"], len(data))
                     self.assertEqual(meta["sha256"], hashlib.sha256(data).hexdigest())
         return result
+
+    def bridge(self, path, method="GET", headers=None):
+        """One launchd-style connection: the helper gets the accepted socket as stdin."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        client = socket.create_connection(listener.getsockname())
+        accepted, _ = listener.accept()
+        process = subprocess.Popen([binary, "bridge"], stdin=accepted, stdout=accepted, stderr=accepted,
+                                   env=dict(os.environ, HOME=str(tmp)))
+        accepted.close()
+        listener.close()
+        self.addCleanup(process.wait, 30)
+        fields = {"Host": "127.0.0.1:53427", "X-LocalSend-Clipboard": "1", **(headers or {})}
+        lines = [f"{method} {path} HTTP/1.1", *(f"{k}: {v}" for k, v in fields.items() if v), "", ""]
+        with client:
+            client.settimeout(25)
+            client.sendall("\r\n".join(lines).encode())
+            response = b"".join(iter(lambda: client.recv(65536), b""))
+        head, body = response.split(b"\r\n\r\n", 1)
+        return int(head.split()[1]), json.loads(body), process
+
+    def bridge_send(self, revision, mode):
+        server.requests, server.mode, server.received, server.cancelled = 0, mode, {}, []
+        query = urlencode({"ip": "127.0.0.1", "port": server.server_port, "fingerprint": cert_hash,
+                           "alias": "Mac & más", "revision": revision})
+        status, reply, process = self.bridge("/send?" + query, "POST")
+        self.assertEqual(status, 202, reply)
+        return reply["job"], process
+
+    def test_bridge_send(self):
+        path = tmp / "private name.txt"
+        path.write_text("hello")
+        copy("files", path)
+        status, clip, _ = self.bridge("/clipboard")
+        self.assertEqual((status, set(clip)), (200, {"kind", "summary", "revision"}))
+        job, _ = self.bridge_send(clip["revision"], "ok")
+        self.assertEqual(self.bridge("/status?job=" + job)[1], {"done": True, "ok": True, "detail": path.name})
+        self.assertEqual(server.received[path.name], b"hello")
+        # The answer arrives before the person on the other device decides.
+        job, _ = self.bridge_send(clip["revision"], "slow")
+        result = self.bridge("/status?job=" + job)[1]
+        self.assertFalse(result["ok"])
+        self.assertIn("Declined", result["error"])
+
+    def test_bridge_stopped_transfer(self):
+        clip = copy("text", text)
+        job, process = self.bridge_send(clip["revision"], "slow")
+        process.kill()
+        self.assertEqual(self.bridge("/status?job=" + job)[1]["error"], "Transfer stopped")
+
+    def test_bridge_refuses_others(self):
+        clip = copy("text", text)
+        for headers in ({"X-LocalSend-Clipboard": None}, {"Origin": "https://example.com"},
+                        {"Host": "example.com:53427"}):
+            status, reply, _ = self.bridge("/clipboard", headers=headers)
+            self.assertEqual((status, reply), (403, {"error": "Forbidden"}))
+        self.assertEqual(self.bridge("/send")[0], 404)
+        self.assertEqual(self.bridge("/status?job=../client.key")[0], 422)
+        query = f"/send?ip=8.8.8.8&fingerprint={cert_hash}&revision={clip['revision']}"
+        self.assertEqual(self.bridge(query, "POST")[1], {"error": "Invalid device IP"})
+
+    def test_bridge_devices(self):
+        status, found, _ = self.bridge(f"/devices?known=&port={server.server_port}")
+        self.assertEqual(status, 200)
+        self.assertEqual([d["alias"] for d in found["devices"]], ["Test Phone"])
 
     def test_text(self):
         for mode in (204, "ok", "upload204"):
@@ -283,6 +348,7 @@ class Transfers(unittest.TestCase):
         # get-helper.sh picks the release by package.json and trusts the helper's own answer.
         version = json.loads((root/"package.json").read_text())["version"]
         self.assertEqual(subprocess.check_output([binary, "version"], text=True).strip(), version)
+        self.assertIn(f'version = "{version}"', (root/"switchblade/switchblade.toml").read_text())
 
     def test_unanswered_request_frees_the_device(self):
         clip = copy("text", text)
