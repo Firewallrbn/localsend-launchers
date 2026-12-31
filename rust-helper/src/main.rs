@@ -1,3 +1,4 @@
+mod bridge;
 mod tls;
 use reqwest::{Body, Client};
 use serde::{Deserialize, Serialize};
@@ -317,6 +318,7 @@ async fn cmd_discover(port: u16, known: Vec<String>) -> Result<DiscoverOutput, S
     // GUI apps on macOS can inherit a 256-descriptor limit.
     let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(160));
     let candidate_count = candidates.len();
+    let sweep = std::time::Instant::now();
     let mut tcp_tasks = JoinSet::new();
     for ip in candidates {
         let slots = slots.clone();
@@ -325,8 +327,9 @@ async fn cmd_discover(port: u16, known: Vec<String>) -> Result<DiscoverOutput, S
             let _permit = slots.acquire().await.ok()?;
             let addr = SocketAddrV4::new(ip, port);
             match tokio::time::timeout(tcp_timeout, TcpStream::connect(addr)).await {
-                Ok(Ok(_)) => Some(ip),
-                _ => None,
+                Ok(Ok(_)) => Some(Ok(ip)),
+                Ok(Err(e)) => Some(Err(e.kind())),
+                Err(_) => None,
             }
         });
     }
@@ -340,10 +343,23 @@ async fn cmd_discover(port: u16, known: Vec<String>) -> Result<DiscoverOutput, S
     });
 
     let mut open_ips = Vec::new();
+    let mut refused_routes = 0;
     while let Some(res) = tcp_tasks.join_next().await {
-        if let Ok(Some(ip)) = res {
-            open_ips.push(ip);
+        match res {
+            Ok(Some(Ok(ip))) => open_ips.push(ip),
+            Ok(Some(Err(std::io::ErrorKind::HostUnreachable))) => refused_routes += 1,
+            _ => {}
         }
+    }
+    // Without the Local Network permission macOS rejects every address at once, while a real
+    // sweep always waits for the silent ones.
+    if candidate_count > 0
+        && refused_routes == candidate_count
+        && sweep.elapsed() < Duration::from_millis(500)
+    {
+        self_handle.abort();
+        log_debug("discover blocked by local network privacy");
+        return Err("macOS blocked the network scan. Allow it in System Settings › Privacy & Security › Local Network, then refresh.".into());
     }
 
     let self_alias = self_handle.await.ok().flatten().unwrap_or(base_alias);
@@ -879,6 +895,13 @@ async fn run(args: &[String]) -> Result<serde_json::Value, String> {
 #[tokio::main]
 async fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["bridge"] {
+        if let Err(e) = bridge::serve().await {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     match run(&args).await {
         Ok(serde_json::Value::String(line)) => println!("{line}"),
         Ok(out) => println!("{out}"),

@@ -10,7 +10,7 @@ if [[ -x "$helper" && "$("$helper" version 2>/dev/null)" == "$version" ]]; then
   exit 0
 fi
 
-release="https://github.com/Firewallrbn/localsend-raycast-tinycast/releases/download/v$version"
+release="https://github.com/Firewallrbn/localsend-launchers/releases/download/v$version"
 work="$(mktemp -d)"
 trap 'rm -rf "$work" "$helper.new"' EXIT
 

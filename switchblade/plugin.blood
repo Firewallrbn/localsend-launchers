@@ -1,0 +1,365 @@
+/// Send the clipboard to a LocalSend device. The sandbox cannot read files or images, scan the
+/// network, or accept LocalSend's self-signed certificates, so the helper does that work behind
+/// a loopback bridge (`rust-helper/src/bridge.rs`).
+namespace localsend_clipboard
+
+priv const BRIDGE: str = "http://127.0.0.1:53427"
+priv const CACHE_KEY: str = "devices"
+priv const MAX_JSON_DEPTH: u64 = 8
+
+pub struct Device {
+    pub ip: str
+    pub alias: str
+    pub model: str
+    pub kind: str
+    pub fingerprint: str
+}
+
+pub struct ClipInfo {
+    pub kind: str
+    pub summary: str
+    pub revision: str
+}
+
+/// One transfer. `job` stays empty until the helper accepts the request.
+pub struct Transfer {
+    pub ip: str
+    pub alias: str
+    pub req: plugin.ReqId
+    pub job: str = ""
+    pub done: bool = false
+    pub detail: str = ""
+    pub error: str = ""
+}
+
+pub struct State {
+    pub devices: Vec<Device> = []
+    pub self_alias: str = "Mac"
+    pub clip: Option<ClipInfo> = .None
+    pub clip_req: Option<plugin.ReqId> = .None
+    pub devices_req: Option<plugin.ReqId> = .None
+    pub transfers: Vec<Transfer> = []
+    pub error: str = ""
+}
+
+priv fn json_get(value: std.json.Value, key: str) -> Option<std.json.Value> {
+    (try value.get(key)).ok()
+}
+
+priv fn json_str(value: std.json.Value, key: str) -> str {
+    match json_get(value, key) {
+        .Some(std.json.Value.Str { value: text }) => text.clone(),
+        .Some(std.json.Value.Number { value: number }) => number.text.clone(),
+        _ => "",
+    }
+}
+
+priv fn json_true(value: std.json.Value, key: str) -> bool {
+    match json_get(value, key) {
+        .Some(std.json.Value.Bool { value: flag }) => flag,
+        _ => false,
+    }
+}
+
+priv fn parse_devices(root: std.json.Value) -> Vec<Device> {
+    let out: Vec<Device> = []
+    if json_get(root, "devices") is .Some(std.json.Value.List { items }) {
+        for i in 0..items.len() {
+            let ip = json_str(items[i], "ip")
+            let alias = json_str(items[i], "alias")
+            let fingerprint = json_str(items[i], "fingerprint")
+            if ip.is_empty() || alias.is_empty() || fingerprint.is_empty() { continue }
+            out.push(Device {
+                ip,
+                alias,
+                model: json_str(items[i], "deviceModel"),
+                kind: json_str(items[i], "deviceType"),
+                fingerprint,
+            })
+        }
+    }
+    out
+}
+
+/// The JSON body of a finished request, or a message for the user.
+priv fn read_reply(result: Result<plugin.HttpResponse, plugin.Error>) -> Result<std.json.Value, str> {
+    let response = match result {
+        .Ok(response) => response.clone(),
+        .Err(err) => {
+            if err.kind is .Timeout { return .Err("The LocalSend helper took too long. Press ⌘R to retry.") }
+            return .Err("LocalSend helper not available. Run ./switchblade/setup.sh in the project folder.")
+        }
+    }
+    let root = match try std.json.decode_value_bytes(response.body, MAX_JSON_DEPTH) {
+        .Ok(parsed) => parsed,
+        .Err(_) => return .Err("Invalid helper response"),
+    }
+    if response.status >= 200 && response.status < 300 { return .Ok(root) }
+    let message = json_str(root, "error")
+    .Err(if message.is_empty() { "Helper returned HTTP ${response.status}" } else { message })
+}
+
+priv fn call(method: str, path: str, query: Vec<plugin.QueryParam>, timeout_ms: u32) -> plugin.ReqId
+    needs { plugin.Http } fails { plugin.Error }
+{
+    plugin.Http.send(plugin.HttpRequest {
+        method: method.clone(),
+        url: "$BRIDGE$path",
+        query: query.clone(),
+        headers: [plugin.Header { name: "X-LocalSend-Clipboard", value: "1" }],
+        timeout_ms: timeout_ms,
+    })?
+}
+
+priv fn param(name: str, value: str) -> plugin.QueryParam {
+    plugin.QueryParam { name: name.clone(), value: value.clone() }
+}
+
+priv fn is_busy(s: State) -> bool {
+    for t in s.transfers {
+        if !t.done { return true }
+    }
+    false
+}
+
+priv fn can_send(s: State) -> bool {
+    match s.clip {
+        .Some(clip) => clip.kind != "empty" && clip.kind != "missing" && !is_busy(s),
+        .None => false,
+    }
+}
+
+priv fn refresh(mut s: State) needs { plugin.Http } {
+    if is_busy(s) { return }
+    if s.clip_req is .Some(previous) { plugin.Http.cancel(previous) }
+    if s.devices_req is .Some(previous) { plugin.Http.cancel(previous) }
+    s.clip = .None
+    s.error = ""
+    s.transfers = []
+    let known: str = ""
+    for device in s.devices {
+        if !known.is_empty() { known.push(",") }
+        known.push(device.ip)
+    }
+    s.clip_req = (try call("GET", "/clipboard", [], 10_000)).ok()
+    s.devices_req = (try call("GET", "/devices", [param("known", known)], 20_000)).ok()
+    if s.clip_req is .None || s.devices_req is .None { s.error = "Could not contact the LocalSend helper" }
+}
+
+priv fn load_cache(mut s: State) needs { plugin.Store } {
+    let .Ok(.Some(raw)) = try plugin.Store.get(CACHE_KEY) else { return }
+    let .Ok(root) = try std.json.decode_value_bytes(raw, MAX_JSON_DEPTH) else { return }
+    s.devices = parse_devices(root)
+}
+
+/// Cached devices can be used at once: the helper checks the certificate before it sends.
+priv fn send_to(mut s: State, targets: Vec<Device>) needs { plugin.Http, plugin.Notify } {
+    if !can_send(s) { return }
+    let .Some(clip) = s.clip else { return }
+    let started: Vec<Transfer> = []
+    for device in targets {
+        let query: Vec<plugin.QueryParam> = [
+            param("ip", device.ip),
+            param("fingerprint", device.fingerprint),
+            param("alias", s.self_alias),
+            param("revision", clip.revision),
+        ]
+        match try call("POST", "/send", query, 15_000) {
+            .Ok(req) => started.push(Transfer { ip: device.ip.clone(), alias: device.alias.clone(), req: req }),
+            .Err(err) => plugin.Notify.toast(err.message("Could not start the transfer")),
+        }
+    }
+    s.transfers = move started
+}
+
+/// Report once every transfer has ended, and close the panel only when all of them worked.
+priv fn finish(mut s: State) needs { plugin.Notify, plugin.Shell } {
+    if is_busy(s) || s.transfers.is_empty() { return }
+    let total = s.transfers.len()
+    let failed: u64 = 0
+    let reason: str = ""
+    for t in s.transfers {
+        if !t.error.is_empty() {
+            failed += 1
+            if !reason.is_empty() { reason.push(" · ") }
+            reason.push("${t.alias}: ${t.error}")
+        }
+    }
+    if failed > 0 {
+        plugin.Notify.toast(if total == 1 { reason } else { "Sent to ${total - failed}/$total. $reason" })
+        return
+    }
+    let first = s.transfers[0]
+    plugin.Notify.toast(if total == 1 { "Sent ${first.detail} to ${first.alias}" } else { "Sent to all $total devices" })
+    s.transfers = []
+    plugin.Shell.close()
+}
+
+priv fn advance(mut t: Transfer, result: Result<plugin.HttpResponse, plugin.Error>) needs { plugin.Http } {
+    let root = match read_reply(result) {
+        .Ok(root) => root,
+        .Err(message) => {
+            t.done = true
+            t.error = message
+            return
+        }
+    }
+    if t.job.is_empty() { t.job = json_str(root, "job") }
+    if json_true(root, "done") {
+        t.done = true
+        t.detail = json_str(root, "detail")
+        if !json_true(root, "ok") {
+            let message = json_str(root, "error")
+            t.error = if message.is_empty() { "Transfer failed" } else { message }
+        }
+        return
+    }
+    // The helper answers when the transfer ends, or after 20 seconds to be asked again.
+    match try call("GET", "/status", [param("job", t.job)], 30_000) {
+        .Ok(req) => t.req = req,
+        .Err(err) => {
+            t.done = true
+            t.error = err.message("Lost track of the transfer")
+        }
+    }
+}
+
+priv fn on_reply(mut s: State, id: plugin.ReqId, result: Result<plugin.HttpResponse, plugin.Error>)
+    needs { plugin.Http, plugin.Store, plugin.Notify, plugin.Shell }
+{
+    if s.clip_req == .Some(id) {
+        s.clip_req = .None
+        match read_reply(result) {
+            .Ok(root) => s.clip = .Some(ClipInfo {
+                kind: json_str(root, "kind"),
+                summary: json_str(root, "summary"),
+                revision: json_str(root, "revision"),
+            }),
+            .Err(message) => s.error = message,
+        }
+        return
+    }
+    if s.devices_req == .Some(id) {
+        s.devices_req = .None
+        match read_reply(result) {
+            .Ok(root) => {
+                s.devices = parse_devices(root)
+                let alias = json_str(root, "selfAlias")
+                if !alias.is_empty() { s.self_alias = alias }
+                if result is .Ok(response) {
+                    // The cache only makes the next launch faster.
+                    let _ = try plugin.Store.set(CACHE_KEY, response.body)
+                }
+            }
+            .Err(message) => s.error = message,
+        }
+        return
+    }
+    for i in 0..s.transfers.len() {
+        if !s.transfers[i].done && s.transfers[i].req == id {
+            advance(mut s.transfers[i], result)
+            finish(mut s)
+            return
+        }
+    }
+}
+
+pub fn on(mut s: State, ev: plugin.Event)
+    needs { plugin.Http, plugin.Store, plugin.Shell, plugin.Clipboard, plugin.Notify }
+{
+    match ev {
+        .Launch { .. } => {
+            load_cache(mut s)
+            refresh(mut s)
+        }
+        .Resume => refresh(mut s),
+        .Refresh { .. } => refresh(mut s),
+        .HttpDone { id, result } => on_reply(mut s, id, result),
+        .Action { id, item_id } => {
+            if id == "refresh" {
+                refresh(mut s)
+                return
+            }
+            let targets: Vec<Device> = []
+            for device in s.devices {
+                if id == "send-all" || device.ip == item_id { targets.push(device.clone()) }
+            }
+            if targets.is_empty() { return }
+            if id == "copy-ip" {
+                match try plugin.Clipboard.copy(targets[0].ip) {
+                    .Ok(_) => plugin.Notify.toast("Copied IP"),
+                    .Err(err) => plugin.Notify.toast(err.message("Could not copy")),
+                }
+                refresh(mut s)
+            } else {
+                send_to(mut s, targets)
+            }
+        }
+        _ => (),
+    }
+}
+
+priv fn device_icon(device: Device) -> str {
+    let model = std.text.ascii_lower_str(device.model)
+    if device.kind == "mobile" || std.text.contains(model, "iphone") || std.text.contains(model, "android") { return "iphone" }
+    if device.kind == "web" { return "globe" }
+    if device.kind == "headless" || device.kind == "server" { return "server.rack" }
+    "display"
+}
+
+/// The subtitle, accessory, and tint of a device, which describe its transfer if there is one.
+priv fn device_status(s: State, device: Device) -> (str, str, str) {
+    let model = if device.model.is_empty() { device.kind.clone() } else { device.model.clone() }
+    for t in s.transfers {
+        if t.ip != device.ip { continue }
+        if !t.done { return (model, if t.job.is_empty() { "Sending…" } else { "Waiting for device…" }, "amber") }
+        return if t.error.is_empty() { (model, "Sent", "green") } else { (t.error.clone(), "Not sent", "red") }
+    }
+    (model, device.ip.clone(), "teal")
+}
+
+pub fn draw(s: State) -> plugin.View {
+    let ready = can_send(s)
+    let loading = s.clip_req is .Some(_) || s.devices_req is .Some(_)
+    let items: Vec<plugin.ListItem> = Vec.with_capacity<plugin.ListItem>(s.devices.len())
+    for device in s.devices {
+        let (subtitle, status, tint) = device_status(s, device)
+        let actions: Vec<plugin.Action> = []
+        if ready {
+            actions.push(plugin.action("send", "Send", icon: "arrow.right.circle.fill"))
+            if s.devices.len() > 1 {
+                actions.push(plugin.action("send-all", "Send to All (${s.devices.len()})",
+                    icon: "person.2.fill", shortcut: "primary+shift+enter"))
+            }
+        }
+        actions.push(plugin.action("refresh", "Refresh", icon: "arrow.clockwise", shortcut: "primary+r"))
+        actions.push(plugin.action("copy-ip", "Copy IP", icon: "doc.on.doc", shortcut: "primary+c"))
+        items.push(plugin.item(device.ip, device.alias,
+            subtitle: subtitle,
+            icon: device_icon(device),
+            tint: tint,
+            keywords: [device.ip.clone(), device.model.clone(), device.kind.clone()],
+            accessory: status,
+            actions: actions))
+    }
+    let summary = match s.clip {
+        .Some(clip) => clip.summary.clone(),
+        .None => "Reading clipboard…",
+    }
+    let empty = if !s.error.is_empty() {
+        plugin.empty("Could not refresh", icon: "exclamationmark.triangle.fill", message: s.error.clone())
+    } else if loading {
+        plugin.empty("Looking for devices…", icon: "wifi", message: "Open LocalSend on the other device.")
+    } else {
+        plugin.empty("No devices found", icon: "wifi", message: "Open LocalSend with encryption enabled and press ⌘R.")
+    }
+    plugin.list(
+        placeholder: "Send clipboard to…",
+        filter: .Host,
+        loading: loading || is_busy(s),
+        error: if items.is_empty() { "" } else { s.error.clone() },
+        sections: if items.is_empty() { [] } else { [plugin.section(summary, items)] },
+        empty: .Some(empty),
+        actions: [plugin.action("refresh", "Refresh", icon: "arrow.clockwise", shortcut: "primary+r")],
+    )
+}

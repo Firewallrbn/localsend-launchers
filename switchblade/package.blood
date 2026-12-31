@@ -1,0 +1,6 @@
+/// LocalSend clipboard plugin for Switchblade.
+Package {
+    name: "localsend_clipboard"
+    caps: []
+    deps: [Dep { name: "plugin" }]
+}

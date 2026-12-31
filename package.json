@@ -41,7 +41,7 @@
       "description": "Automatically hide the launcher once the transfer completes"
     }
   ],
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "dependencies": {
     "@raycast/api": "2.18.1"
@@ -49,6 +49,7 @@
   "scripts": {
     "get-helper": "./get-helper.sh",
     "build-helper": "cargo build --locked --release --manifest-path rust-helper/Cargo.toml && install -m 755 rust-helper/target/release/localsend-helper assets/localsend-helper",
+    "build-plugin": "./switchblade/build.sh",
     "build": "npm run get-helper && ray build -e dist -o dist",
     "dev": "npm run get-helper && ray develop",
     "test": "npm run test:helper & helper=$!; npm run test:transfers & transfers=$!; npm run build-helper && npm run build && npm run test:ui; ui=$?; wait $helper && wait $transfers && exit $ui",
